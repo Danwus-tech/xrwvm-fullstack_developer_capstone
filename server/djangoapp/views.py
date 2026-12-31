@@ -7,6 +7,7 @@ from django.shortcuts import get_object_or_404, render, redirect
 from django.contrib.auth import logout
 from django.contrib import messages
 from datetime import datetime
+from .restapis import get_request, analyze_review_sentiments, post_review
 
 from django.http import JsonResponse
 from django.contrib.auth import login, authenticate
@@ -87,22 +88,107 @@ def registration(request):
 # def registration(request):
 # ...
 
-# # Update the `get_dealerships` view to render the index page with
-# a list of dealerships
-# def get_dealerships(request):
-# ...
+def get_dealerships(request, state="All"):
+    if state == "All":
+        endpoint = "/fetchDealers"
+    else:
+        endpoint = "/fetchDealers/" + state
 
+    dealerships = get_request(endpoint)
+
+    if dealerships is None:
+        return JsonResponse(
+            {"status": 502, "message": "Unable to retrieve dealerships"},
+            status=502
+        )
+
+    return JsonResponse({"status": 200, "dealers": dealerships})
 # Create a `get_dealer_reviews` view to render the reviews of a dealer
 # def get_dealer_reviews(request,dealer_id):
-# ...
+def get_dealer_reviews(request, dealer_id):
+    if dealer_id:
+        endpoint = "/fetchReviews/dealer/" + str(dealer_id)
+        reviews = get_request(endpoint)
+
+        if reviews is None:
+            return JsonResponse(
+                {"status": 502, "message": "Unable to retrieve reviews"},
+                status=502
+            )
+
+        for review_detail in reviews:
+            response = analyze_review_sentiments(
+                review_detail['review']
+            )
+
+            print(response)
+
+            if response and 'sentiment' in response:
+                review_detail['sentiment'] = response['sentiment']
+            else:
+                review_detail['sentiment'] = 'unavailable'
+
+        return JsonResponse({"status": 200, "reviews": reviews})
+
+    return JsonResponse(
+        {"status": 400, "message": "Bad Request"},
+        status=400
+    )
+
 
 # Create a `get_dealer_details` view to render the dealer details
 # def get_dealer_details(request, dealer_id):
-# ...
+def get_dealer_details(request, dealer_id):
+    if dealer_id:
+        endpoint = "/fetchDealer/" + str(dealer_id)
+        dealership = get_request(endpoint)
+
+        if dealership is None:
+            return JsonResponse(
+                {"status": 502, "message": "Unable to retrieve dealership"},
+                status=502
+            )
+
+        return JsonResponse({"status": 200, "dealer": dealership})
+
+    return JsonResponse(
+        {"status": 400, "message": "Bad Request"},
+        status=400
+    )
 
 # Create a `add_review` view to submit a review
 # def add_review(request):
-# ...
+def add_review(request):
+    if request.method != "POST":
+        return JsonResponse(
+            {"status": 405, "message": "Method not allowed"},
+            status=405
+        )
+
+    if request.user.is_anonymous:
+        return JsonResponse(
+            {"status": 403, "message": "Unauthorized"},
+            status=403
+        )
+
+    try:
+        data = json.loads(request.body)
+        response = post_review(data)
+
+        if response is not None:
+            return JsonResponse({"status": 200})
+
+        return JsonResponse(
+            {"status": 502, "message": "Error posting review"},
+            status=502
+        )
+
+    except (ValueError, TypeError):
+        return JsonResponse(
+            {"status": 400, "message": "Invalid request data"},
+            status=400
+        )
+        
 
 def get_cars(request):
     count = CarMake.objects.filter().count()
